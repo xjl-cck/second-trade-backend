@@ -26,6 +26,12 @@ public class RedisCacheService {
                     + "else return 0 end",
             Long.class
     );
+    private static final DefaultRedisScript<Long> RATE_LIMIT_SCRIPT = new DefaultRedisScript<>(
+            "local count = redis.call('incr', KEYS[1]); "
+                    + "if count == 1 then redis.call('expire', KEYS[1], ARGV[1]) end; "
+                    + "return count",
+            Long.class
+    );
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -76,12 +82,27 @@ public class RedisCacheService {
         }
     }
 
+    public boolean withinLimit(String key, long limit, Duration window) {
+        try {
+            Long count = redisTemplate.execute(RATE_LIMIT_SCRIPT, List.of(key),
+                    Long.toString(window.toSeconds()));
+            return count == null || count <= limit;
+        } catch (RuntimeException exception) {
+            log.warn("Redis rate limit failed, key={}", key, exception);
+            return true;
+        }
+    }
+
     public void delete(String key) {
         try {
             redisTemplate.delete(key);
         } catch (RuntimeException exception) {
             log.warn("Redis cache delete failed, key={}", key, exception);
         }
+    }
+
+    public void deleteOrThrow(String key) {
+        redisTemplate.delete(key);
     }
 
     public void deleteByPattern(String pattern) {
@@ -93,6 +114,13 @@ public class RedisCacheService {
             redisTemplate.delete(keys);
         } catch (RuntimeException exception) {
             log.warn("Redis batch delete failed, pattern={}", pattern, exception);
+        }
+    }
+
+    public void deleteByPatternOrThrow(String pattern) {
+        Set<String> keys = scanKeysOrThrow(pattern);
+        if (!keys.isEmpty()) {
+            redisTemplate.delete(keys);
         }
     }
 
@@ -138,17 +166,21 @@ public class RedisCacheService {
 
     public Set<String> scanKeys(String pattern) {
         try {
-            return redisTemplate.execute((org.springframework.data.redis.core.RedisCallback<Set<String>>) connection -> {
-                Set<String> keys = new HashSet<>();
-                try (var cursor = connection.scan(ScanOptions.scanOptions().match(pattern).count(100).build())) {
-                    cursor.forEachRemaining(value -> keys.add(new String(value, java.nio.charset.StandardCharsets.UTF_8)));
-                }
-                return keys;
-            });
+            return scanKeysOrThrow(pattern);
         } catch (RuntimeException exception) {
             log.warn("Redis key scan failed, pattern={}", pattern, exception);
             return Set.of();
         }
+    }
+
+    private Set<String> scanKeysOrThrow(String pattern) {
+        return redisTemplate.execute((org.springframework.data.redis.core.RedisCallback<Set<String>>) connection -> {
+            Set<String> keys = new HashSet<>();
+            try (var cursor = connection.scan(ScanOptions.scanOptions().match(pattern).count(100).build())) {
+                cursor.forEachRemaining(value -> keys.add(new String(value, java.nio.charset.StandardCharsets.UTF_8)));
+            }
+            return keys;
+        });
     }
 
     public String tryLock(String key, Duration ttl) {

@@ -5,7 +5,9 @@ import org.example.secondhandtradingplatform.common.Result;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.validation.BindException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -18,8 +20,12 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(BizException.class)
-    public Result<Void> handleBizException(BizException exception) {
-        return Result.fail(exception.getCode(), exception.getMessage());
+    public ResponseEntity<Result<Void>> handleBizException(BizException exception) {
+        Result<Void> result = Result.fail(exception.getCode(), exception.getMessage());
+        if (ErrorCode.TOO_MANY_REQUESTS.getCode().equals(exception.getCode())) {
+            return ResponseEntity.status(429).body(result);
+        }
+        return ResponseEntity.ok(result);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -41,6 +47,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public Result<Void> handleConstraintViolationException(ConstraintViolationException exception) {
         return Result.fail(ErrorCode.PARAM_ERROR.getCode(), exception.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public Result<Void> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException exception) {
+        return Result.fail(ErrorCode.PARAM_ERROR.getCode(), "请求参数格式错误");
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

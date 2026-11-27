@@ -50,7 +50,7 @@ flowchart LR
 
 - **MySQL**：保存最终业务数据，是订单状态、商品信息和浏览量的持久化来源。
 - **Redis**：缓存商品详情、分类树和热门商品列表；同时用于商品维度的订单分布式锁，以及浏览量增量计数。
-- **RabbitMQ**：异步传递订单状态、聊天消息和系统通知事件，降低主请求链路耗时；生产侧用 outbox 保证提交后不丢事件，消费失败重试后转入死信队列。
+- **RabbitMQ**：异步传递关单命令、订单状态、聊天消息和系统通知，降低主请求链路耗时。有业务副作用的关单命令走 outbox（与订单状态 CAS 同事务落库，再由 Relay 等待 confirm 投递）；实时提醒、缓存失效、聊天这类“丢一条不影响业务”的事件在事务提交后直发。消费失败重试后转入死信队列。
 - **HikariCP**：复用数据库连接，减少频繁建立连接的开销。
 - **异步线程池**：普通异步任务和 RabbitMQ 消费使用独立线程池，避免消息消费占满应用线程。
 - **浏览量定时任务**：详情访问只写 Redis，定时把增量批量写回 MySQL，并清理相关缓存。
@@ -83,7 +83,7 @@ flowchart TD
     Unique["MySQL 唯一约束<br/>(buyer_id, idempotency_key)"]
     RaceRecover["唯一键冲突<br/>加锁读回已提交订单"]
     Commit["事务提交"]
-    Event["订单事件写入 outbox<br/>与订单同事务提交"]
+    Event["商品变更 + 订单状态提醒<br/>事务提交后直发 RabbitMQ"]
     Unlock["finally 释放 Redis 锁"]
     Done["返回订单结果"]
 
@@ -131,24 +131,26 @@ flowchart TD
 - 幂等号只在请求参数完全一致时才可复用。只按 `buyerId + idempotencyKey` 命中就返回旧订单，会让“同一个 key 换成商品 B 再提交”拿回商品 A 的订单，这是静默的错误结果，必须显式拒绝。
 - Redis 锁用于削峰和减少竞争，**不能替代数据库事务和唯一约束**。
 - 商品行锁必须在事务中使用，否则事务结束后锁立即释放，无法保护后续更新。
-- 订单事件不直接发 MQ，而是与订单数据同事务写入 outbox，提交后由投递器异步发送，详见第 3 节。
+- 订单状态提醒和商品缓存失效事件在事务提交后直发 MQ；只有关单命令这类有业务副作用的指令与订单数据同事务写入 outbox，提交后由投递器可靠发送，详见第 3 节。
 - 支付入账、确认成交和完成等需要读取完整上下文的操作通过订单行锁串行处理；取消与超时关单落终态时额外使用带来源状态的 CAS，防止重复回补库存。
 
 ## 3. 消息可靠投递（事务性 Outbox）
 
+本节只覆盖关单命令：它是唯一“丢了会让订单卡在关单中、库存一直被占用”的事件。订单状态提醒、商品缓存失效、站内通知和聊天推送在事务提交后直发 MQ，丢了只影响实时性（缓存有 TTL、通知可从库补齐、聊天重连按未读补发），不值得付 outbox 的写放大和秒级延迟。
+
 ```mermaid
 sequenceDiagram
-    participant Client as 客户端
+    participant Job as 定时关单任务
     participant Service as 业务服务
     participant DB as MySQL
     participant Relay as OutboxRelay
     participant MQ as RabbitMQ
     participant Consumer as 消费者
 
-    Client->>Service: 下单 / 发消息 / 状态变更
-    Service->>DB: 本地事务：业务数据 + outbox_event
+    Job->>Service: 扫描到超时订单，CAS 到关单中
+    Service->>DB: 本地事务：订单状态 + outbox_event 关单命令
     DB-->>Service: commit
-    Service-->>Client: 直接返回，不等 MQ
+    Note over Service: 提交后立即返回，不等 MQ 投递
     Service->>Relay: afterCommit 异步触发
     Relay->>DB: 查询待投递事件 + CAS 抢占
     Relay->>MQ: 发送（messageId = event_id，mandatory）
@@ -164,7 +166,7 @@ sequenceDiagram
 
 ### 消息可靠投递的面试表述
 
-> 事务提交后再发 MQ 有一个窗口：数据库已经提交、消息还没发出去，进程崩溃或 broker 不可用，这次事件就永久丢了；`afterCommit` 只能避免事务回滚后发出脏消息，不保证提交成功后一定发得出去。补法是事务性 outbox：业务数据和事件行在同一个本地事务里落库，提交之后由独立的投递器异步发送，并等待 broker 的 publisher confirm，收到 ack 才标记已投递；nack、确认超时、路由失败或连接异常按指数退避重试，超过次数置为投递失败留在表里待排查。这样把“业务与消息的原子性”降级为“业务与本地事件表的原子性”，再靠可重试的投递把事件推到 MQ，代价是至少一次投递和秒级延迟。
+> 先说分级：只有关单命令走 outbox，状态提醒、缓存失效、站内通知和聊天推送都在提交后直发——它们丢了只影响实时性，有 TTL、查库和重连补发兜底，为它们付 outbox 的写入成本不划算。关单命令为什么必须可靠：事务提交后再发 MQ 有一个窗口：数据库已经提交、消息还没发出去，进程崩溃或 broker 不可用，这次事件就永久丢了；`afterCommit` 只能避免事务回滚后发出脏消息，不保证提交成功后一定发得出去。补法是事务性 outbox：业务数据和事件行在同一个本地事务里落库，提交之后由独立的投递器异步发送，并等待 broker 的 publisher confirm，收到 ack 才标记已投递；nack、确认超时、路由失败或连接异常按指数退避重试，超过次数置为投递失败留在表里待排查。这样把“业务与消息的原子性”降级为“业务与本地事件表的原子性”，再靠可重试的投递把事件推到 MQ，代价是至少一次投递和秒级延迟。
 
 ### 关键边界
 

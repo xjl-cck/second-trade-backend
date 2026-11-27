@@ -81,7 +81,7 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
         String uri = request.getRequestURI();
         return uri.equals("/api/categories")
                 || uri.equals("/api/products")
-                || uri.matches("/api/products/\\d+");
+                || uri.matches("/api/products/[^/]+");
     }
 }
 

@@ -33,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -41,10 +43,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.UUID;
 
 @Service
 public class TradeOrderServiceImpl implements TradeOrderService {
+
+    private static final Logger log = LoggerFactory.getLogger(TradeOrderServiceImpl.class);
 
     private static final int PRODUCT_ON_SALE = 2;
     private static final int PRODUCT_SOLD = 4;
@@ -61,6 +65,7 @@ public class TradeOrderServiceImpl implements TradeOrderService {
     private final ProductMapper productMapper;
     private final SysUserMapper sysUserMapper;
     private final RedisCacheService redisCacheService;
+    private final OrderStockRedisService orderStockRedisService;
     private final OrderEventPublisher orderEventPublisher;
     private final OrderClosePublisher orderClosePublisher;
     private final ShippingAddressService shippingAddressService;
@@ -75,7 +80,8 @@ public class TradeOrderServiceImpl implements TradeOrderService {
                                  OrderClosePublisher orderClosePublisher,
                                  ShippingAddressService shippingAddressService,
                                  ReturnRequestService returnRequestService,
-                                 ProductEventPublisher productEventPublisher) {
+                                 ProductEventPublisher productEventPublisher,
+                                 OrderStockRedisService orderStockRedisService) {
         this.tradeOrderMapper = tradeOrderMapper;
         this.productMapper = productMapper;
         this.sysUserMapper = sysUserMapper;
@@ -85,6 +91,7 @@ public class TradeOrderServiceImpl implements TradeOrderService {
         this.shippingAddressService = shippingAddressService;
         this.returnRequestService = returnRequestService;
         this.productEventPublisher = productEventPublisher;
+        this.orderStockRedisService = orderStockRedisService;
     }
 
     @Override
@@ -94,37 +101,49 @@ public class TradeOrderServiceImpl implements TradeOrderService {
         int quantity = request.getQuantity() == null ? 1 : request.getQuantity();
         Long addressId = request.getAddressId();
         String idempotencyKey = request.getIdempotencyKey().trim();
-        TradeOrder existingOrder = tradeOrderMapper.selectByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
-        if (existingOrder != null) {
-            return reuseExistingOrder(existingOrder, request.getProductId(), quantity, addressId);
+        String orderNo = generateOrderNo();
+        String reservationId = orderStockRedisService.reserve(request.getProductId(), quantity, orderNo);
+        if (reservationId == null) {
+            TradeOrder existingOrder = tradeOrderMapper.selectByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
+            if (existingOrder != null) {
+                return reuseExistingOrder(existingOrder, request.getProductId(), quantity, addressId);
+            }
+            throw new BizException(ErrorCode.BUSINESS_ERROR, "该商品库存不足");
         }
         String lockKey = ORDER_LOCK_PREFIX + request.getProductId();
         String lockToken = redisCacheService.tryLock(lockKey, ORDER_LOCK_TTL);
         if (lockToken == null) {
+            settleReservation(request.getProductId(), reservationId, quantity, false);
             // Redis 锁被其他请求持有时，订单可能已经提交完成，先回查幂等记录。
-            existingOrder = tradeOrderMapper.selectByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
+            TradeOrder existingOrder = tradeOrderMapper.selectByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
             if (existingOrder != null) {
                 return reuseExistingOrder(existingOrder, request.getProductId(), quantity, addressId);
             }
             throw new BizException(ErrorCode.BUSINESS_ERROR, "订单正在处理中，请稍后重试");
         }
+        boolean[] orderCreated = {false};
         boolean unlockAfterTransaction = TransactionSynchronizationManager.isSynchronizationActive();
         if (unlockAfterTransaction) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCompletion(int status) {
-                    redisCacheService.unlock(lockKey, lockToken);
+                    try {
+                        settleReservation(request.getProductId(), reservationId, quantity,
+                                status == STATUS_COMMITTED && orderCreated[0]);
+                    } finally {
+                        redisCacheService.unlock(lockKey, lockToken);
+                    }
                 }
             });
         }
         try {
+            TradeOrder existingOrder = tradeOrderMapper.selectByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
+            if (existingOrder != null) {
+                return reuseExistingOrder(existingOrder, request.getProductId(), quantity, addressId);
+            }
             Product product = productMapper.selectByIdForUpdate(request.getProductId());
             if (product == null) {
                 throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
-            }
-            existingOrder = tradeOrderMapper.selectByBuyerIdAndIdempotencyKey(buyerId, idempotencyKey);
-            if (existingOrder != null) {
-                return reuseExistingOrder(existingOrder, request.getProductId(), quantity, addressId);
             }
             if (!Integer.valueOf(PRODUCT_ON_SALE).equals(product.getStatus())) {
                 throw new BizException(ErrorCode.BUSINESS_ERROR, "只能购买上架中的商品");
@@ -146,7 +165,7 @@ public class TradeOrderServiceImpl implements TradeOrderService {
             }
 
             TradeOrder order = new TradeOrder();
-            order.setOrderNo(generateOrderNo());
+            order.setOrderNo(orderNo);
             order.setBuyerId(buyerId);
             order.setSellerId(product.getSellerId());
             order.setProductId(product.getId());
@@ -178,11 +197,31 @@ public class TradeOrderServiceImpl implements TradeOrderService {
             // 库存变了，发事件让商品详情缓存失效（不再由订单服务直接摸商品缓存）
             productEventPublisher.publish(product.getId(), ProductChangedEvent.REASON_STOCK_DEDUCTED);
             orderEventPublisher.publish(buildEvent(order, product, "订单已创建"));
-            return buildResponse(order);
+            OrderResponse response = buildResponse(order);
+            orderCreated[0] = true;
+            return response;
         } finally {
             if (!unlockAfterTransaction) {
-                redisCacheService.unlock(lockKey, lockToken);
+                try {
+                    settleReservation(request.getProductId(), reservationId, quantity, orderCreated[0]);
+                } finally {
+                    redisCacheService.unlock(lockKey, lockToken);
+                }
             }
+        }
+    }
+
+    private void settleReservation(Long productId, String reservationId, int quantity, boolean committed) {
+        try {
+            if (committed) {
+                orderStockRedisService.confirm(reservationId);
+            } else {
+                orderStockRedisService.restore(productId, reservationId, quantity);
+            }
+        } catch (RuntimeException exception) {
+            // The reservation remains indexed in Redis; the retry job checks the DB outcome before settling it.
+            log.warn("Order stock reservation settlement failed, productId={}, reservationId={}",
+                    productId, reservationId, exception);
         }
     }
 
@@ -358,6 +397,16 @@ public class TradeOrderServiceImpl implements TradeOrderService {
             productMapper.updateById(canceledProduct);
             // 取消/超时关单会回补库存，详情缓存要跟着失效
             productEventPublisher.publish(canceledProduct.getId(), ProductChangedEvent.REASON_STOCK_RESTORED);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        orderStockRedisService.invalidate(canceledProduct.getId());
+                    }
+                });
+            } else {
+                orderStockRedisService.invalidate(canceledProduct.getId());
+            }
         }
         orderEventPublisher.publish(buildEvent(order, null, "订单已取消"));
         return true;
@@ -487,8 +536,7 @@ public class TradeOrderServiceImpl implements TradeOrderService {
 
     private String generateOrderNo() {
         String timestamp = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS").format(LocalDateTime.now());
-        int random = ThreadLocalRandom.current().nextInt(1000, 10000);
-        return "SH" + timestamp + random;
+        return "SH" + timestamp + UUID.randomUUID().toString().replace("-", "");
     }
 
     private String formatAddress(ShippingAddress address) {

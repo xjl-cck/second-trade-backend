@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
  * 商品缓存失效消费者：收到商品变更事件后统一清理详情缓存和榜单缓存。
  * <p>
  * 库存扣减/回补、商品状态变化都会走到这里，业务代码不再各自删缓存。
- * Redis 不可用时 RedisCacheService 内部只记日志不抛异常，不会让消息反复重投。
+ * Redis 不可用时抛出异常，由 Rabbit 监听器的退避重试和死信配置处理。
  */
 @Component
 public class ProductCacheEvictConsumer {
@@ -31,8 +31,8 @@ public class ProductCacheEvictConsumer {
         if (event == null || event.getProductId() == null) {
             return;
         }
-        redisCacheService.delete(PRODUCT_DETAIL_CACHE_PREFIX + event.getProductId());
-        redisCacheService.deleteByPattern(PRODUCT_HOT_CACHE_PREFIX + "*");
+        redisCacheService.deleteOrThrow(PRODUCT_DETAIL_CACHE_PREFIX + event.getProductId());
+        redisCacheService.deleteByPatternOrThrow(PRODUCT_HOT_CACHE_PREFIX + "*");
         log.debug("Product cache evicted, productId={}, reason={}", event.getProductId(), event.getReason());
     }
 }

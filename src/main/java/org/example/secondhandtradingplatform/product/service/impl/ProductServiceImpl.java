@@ -19,6 +19,7 @@ import org.example.secondhandtradingplatform.product.entity.ProductImage;
 import org.example.secondhandtradingplatform.product.mapper.ProductImageMapper;
 import org.example.secondhandtradingplatform.product.mapper.ProductMapper;
 import org.example.secondhandtradingplatform.product.service.ProductService;
+import org.example.secondhandtradingplatform.order.service.impl.OrderStockRedisService;
 import org.example.secondhandtradingplatform.security.UserContext;
 import org.example.secondhandtradingplatform.user.entity.SysUser;
 import org.example.secondhandtradingplatform.user.mapper.SysUserMapper;
@@ -27,6 +28,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.slf4j.Logger;
@@ -66,6 +69,7 @@ public class ProductServiceImpl implements ProductService {
     private static final int YES = 1;
     private static final int NO = 0;
     private static final String PRODUCT_DETAIL_CACHE_PREFIX = "product:detail:";
+    private static final String PRODUCT_MISSING_CACHE_PREFIX = "product:detail:missing:";
     private static final String PRODUCT_BROWSE_COUNT_PREFIX = "product:browse:count:";
     private static final String PRODUCT_HOT_CACHE_PREFIX = "product:hot:";
 
@@ -77,10 +81,12 @@ public class ProductServiceImpl implements ProductService {
     private final OssStorageService ossStorageService;
     private final RedisCacheService redisCacheService;
     private final Duration cacheTtl;
+    private final Duration missingCacheTtl;
     private final Duration hotCacheTtl;
     private final Duration hotCachePhysicalTtl;
     private final Executor applicationTaskExecutor;
     private final ProductSearchIndex productSearchIndex;
+    private final OrderStockRedisService orderStockRedisService;
 
     public ProductServiceImpl(ProductMapper productMapper,
                               ProductImageMapper productImageMapper,
@@ -89,8 +95,10 @@ public class ProductServiceImpl implements ProductService {
                               ObjectProvider<OssStorageService> ossStorageServiceProvider,
                               RedisCacheService redisCacheService,
                               ProductSearchIndex productSearchIndex,
+                              OrderStockRedisService orderStockRedisService,
                               @Qualifier("applicationTaskExecutor") Executor applicationTaskExecutor,
                               @Value("${app.cache.product-detail-ttl-seconds:300}") long cacheTtlSeconds,
+                              @Value("${app.cache.product-missing-ttl-seconds:30}") long missingCacheTtlSeconds,
                               @Value("${app.cache.hot-product-ttl-seconds:60}") long hotCacheTtlSeconds,
                               @Value("${app.cache.hot-product-physical-ttl-seconds:86400}") long hotCachePhysicalTtlSeconds,
                               @Value("${app.upload.path:uploads}") String uploadPath) {
@@ -102,8 +110,10 @@ public class ProductServiceImpl implements ProductService {
         this.ossStorageService = ossStorageServiceProvider.getIfAvailable();
         this.redisCacheService = redisCacheService;
         this.productSearchIndex = productSearchIndex;
+        this.orderStockRedisService = orderStockRedisService;
         this.applicationTaskExecutor = applicationTaskExecutor;
         this.cacheTtl = Duration.ofSeconds(cacheTtlSeconds);
+        this.missingCacheTtl = Duration.ofSeconds(missingCacheTtlSeconds);
         this.hotCacheTtl = Duration.ofSeconds(hotCacheTtlSeconds);
         this.hotCachePhysicalTtl = Duration.ofSeconds(hotCachePhysicalTtlSeconds);
     }
@@ -137,6 +147,17 @@ public class ProductServiceImpl implements ProductService {
         product.setPublishedTime(null);
         product.setIsDeleted(0);
         productMapper.insert(product);
+        Long newProductId = product.getId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    redisCacheService.delete(PRODUCT_MISSING_CACHE_PREFIX + newProductId);
+                }
+            });
+        } else {
+            redisCacheService.delete(PRODUCT_MISSING_CACHE_PREFIX + newProductId);
+        }
         // 草稿和待审核商品不写搜索索引，避免未过审商品被搜到
         evictHotCache();
         return buildResponse(product, false);
@@ -185,6 +206,14 @@ public class ProductServiceImpl implements ProductService {
         }
         validateTradeLocation(defaultInt(product.getDeliveryMethod(), 0), product.getLocation());
         productMapper.updateById(product);
+        if (request.getStock() != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    orderStockRedisService.invalidate(productId);
+                }
+            });
+        }
         productSearchIndex.index(product);
         evictDetailCache(productId);
         evictHotCache();
@@ -232,6 +261,9 @@ public class ProductServiceImpl implements ProductService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ProductResponse getDetail(Long productId) {
+        if (productId == null || productId <= 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "商品 ID 必须为正数");
+        }
         String cacheKey = productDetailCacheKey(productId);
         ProductResponse cached = redisCacheService.get(cacheKey, ProductResponse.class);
         if (cached != null) {
@@ -241,8 +273,13 @@ public class ProductServiceImpl implements ProductService {
                     + (int) redisCacheService.getLong(browseCountKey(productId)));
             return maskContact(cached);
         }
+        String missingKey = PRODUCT_MISSING_CACHE_PREFIX + productId;
+        if (redisCacheService.get(missingKey, String.class) != null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
+        }
         Product product = productMapper.selectById(productId);
         if (product == null) {
+            redisCacheService.set(missingKey, "1", missingCacheTtl);
             throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
         }
         ensureViewable(product.getSellerId(), product.getStatus());

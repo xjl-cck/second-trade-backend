@@ -5,6 +5,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,8 +28,8 @@ class ProductCacheEvictConsumerTest {
     void evictsCaches() {
         consumer.consume(ProductChangedEvent.of(7L, ProductChangedEvent.REASON_STOCK_DEDUCTED));
 
-        verify(redisCacheService).delete("product:detail:7");
-        verify(redisCacheService).deleteByPattern("product:hot:*");
+        verify(redisCacheService).deleteOrThrow("product:detail:7");
+        verify(redisCacheService).deleteByPatternOrThrow("product:hot:*");
     }
 
     @Test
@@ -38,5 +40,15 @@ class ProductCacheEvictConsumerTest {
 
         verifyNoInteractions(redisCacheService);
         verify(redisCacheService, never()).delete("product:detail:null");
+    }
+
+    @Test
+    @DisplayName("缓存删除失败时向 Rabbit 监听器抛出异常以触发重试")
+    void propagatesCacheEvictionFailure() {
+        doThrow(new IllegalStateException("Redis unavailable"))
+                .when(redisCacheService).deleteOrThrow("product:detail:7");
+
+        assertThrows(IllegalStateException.class,
+                () -> consumer.consume(ProductChangedEvent.of(7L, ProductChangedEvent.REASON_STOCK_DEDUCTED)));
     }
 }

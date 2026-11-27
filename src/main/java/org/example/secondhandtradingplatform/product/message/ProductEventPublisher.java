@@ -1,34 +1,35 @@
 package org.example.secondhandtradingplatform.product.message;
 
+import org.example.secondhandtradingplatform.common.message.RabbitDirectPublisher;
 import org.example.secondhandtradingplatform.config.rabbitmq.RabbitMqProperties;
-import org.example.secondhandtradingplatform.outbox.OutboxService;
 import org.springframework.stereotype.Component;
 
 /**
- * 商品变更事件发布器。
- * <p>
- * 只把事件写进 outbox（与业务数据同事务），实际投递、确认和重试由 OutboxRelay 负责，
- * 所以订单扣库存/回补库存的事务提交成功，缓存失效事件一定不会丢。
+ * 商品变更事件发布器：事务提交后直发 RabbitMQ。
+ *
+ * <p>这个事件只用于让商品详情/热门列表缓存失效。丢一条的后果是“旧库存、旧价格多显示一会儿”，
+ * 详情缓存有 300s TTL 兜底，不值得为它付 outbox 的写入成本；而且写 outbox 会落在下单这个最热的
+ * 事务里，代价最明显。</p>
  */
 @Component
 public class ProductEventPublisher {
 
-    private final OutboxService outboxService;
+    private final RabbitDirectPublisher directPublisher;
     private final RabbitMqProperties properties;
 
-    public ProductEventPublisher(OutboxService outboxService, RabbitMqProperties properties) {
-        this.outboxService = outboxService;
+    public ProductEventPublisher(RabbitDirectPublisher directPublisher, RabbitMqProperties properties) {
+        this.directPublisher = directPublisher;
         this.properties = properties;
     }
 
     /**
-     * 必须在业务事务内调用，事件才能与库存变更一起提交。
+     * 在业务事务内调用即可，发送时机由 {@link RabbitDirectPublisher} 推到提交之后。
      */
     public void publish(Long productId, String reason) {
         if (productId == null) {
             return;
         }
-        outboxService.record(
+        directPublisher.publishAfterCommit(
                 properties.getProductExchange(),
                 properties.getProductRoutingKey(),
                 ProductChangedEvent.of(productId, reason));

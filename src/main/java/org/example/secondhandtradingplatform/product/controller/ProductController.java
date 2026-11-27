@@ -5,7 +5,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import org.example.secondhandtradingplatform.common.Result;
+import org.example.secondhandtradingplatform.common.cache.RedisCacheService;
+import org.example.secondhandtradingplatform.common.exception.BizException;
+import org.example.secondhandtradingplatform.common.exception.ErrorCode;
 import org.example.secondhandtradingplatform.product.dto.ProductCreateRequest;
 import org.example.secondhandtradingplatform.product.dto.ProductImageOrderRequest;
 import org.example.secondhandtradingplatform.product.dto.ProductImageResponse;
@@ -22,7 +26,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.time.Duration;
 
 @RestController
 @RequestMapping("/api/products")
@@ -30,8 +37,14 @@ import org.springframework.web.multipart.MultipartFile;
 public class ProductController {
 
     private final ProductService productService;
-    public ProductController(ProductService productService) {
+    private final RedisCacheService redisCacheService;
+    private final long detailRateLimit;
+
+    public ProductController(ProductService productService, RedisCacheService redisCacheService,
+                             @Value("${app.cache.product-detail-rate-limit-per-minute:120}") long detailRateLimit) {
         this.productService = productService;
+        this.redisCacheService = redisCacheService;
+        this.detailRateLimit = detailRateLimit;
     }
 
     @PostMapping
@@ -93,7 +106,14 @@ public class ProductController {
 
     @GetMapping("/{productId}")
     @Operation(summary = "商品详情", description = "返回商品基础信息、卖家信息和图片列表")
-    public Result<ProductResponse> getDetail(@PathVariable Long productId) {
+    public Result<ProductResponse> getDetail(@PathVariable Long productId, HttpServletRequest request) {
+        if (productId == null || productId <= 0) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "商品 ID 必须为正数");
+        }
+        if (!redisCacheService.withinLimit("product:detail:rate:" + request.getRemoteAddr(),
+                detailRateLimit, Duration.ofMinutes(1))) {
+            throw new BizException(ErrorCode.TOO_MANY_REQUESTS, "商品详情请求过于频繁");
+        }
         return Result.success(productService.getDetail(productId));
     }
 

@@ -13,7 +13,7 @@
 | `payment/service/impl/AlipayPaymentServiceImpl.java` | 下单、验签、异步通知处理、主动查询、幂等入账 |
 | `payment/service/impl/AlipayTradeCloseServiceImpl.java` | 调用支付宝关单并区分 `CLOSED / PAID / UNKNOWN` |
 | `order/message/OrderCloseConsumer.java` | 事务外调用支付宝，按结果完成取消、同步支付或触发重试 |
-| `order/message/OrderClosePublisher.java` | 把关单命令与订单状态变更同事务写入 Outbox |
+| `order/message/OrderClosePublisher.java` | 把关单命令写入 Outbox，与订单状态 CAS 同事务提交 |
 | `payment/controller/AlipayPaymentController.java` | 5 个对外的 HTTP 接口 |
 | `sql/migration/V9__alipay_payment.sql` | 支付流水表 DDL |
 | `sql/migration/V12__trade_order_status_scan_index.sql` | 超时订单与关单中订单扫描复合索引 |

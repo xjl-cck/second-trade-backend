@@ -56,7 +56,7 @@
 2. **JWT 鉴权**：通过 MVC 拦截器校验 `Authorization: Bearer <token>`，OpenAPI 配置统一认证方案。
 3. **订单幂等**：创建订单使用幂等键，避免网络重试造成重复下单。
 4. **库存并发控制**：订单创建、取消和超时关闭围绕库存扣减与回滚设计，防止超卖和重复回补。
-5. **事务消息**：使用 Outbox Event 记录业务事件，通过 Relay 投递 RabbitMQ，支持 Confirm、退避重试和死信队列。
+5. **事务消息分级**：关单命令这类丢了会出业务错误的指令，用 Outbox Event 与订单数据同事务落库，再由 Relay 等待 Confirm 投递；订单状态提醒、缓存失效、站内通知和聊天推送在事务提交后直发 RabbitMQ，换取毫秒级延迟和更低的写入成本。
 6. **实时通信**：原生 WebSocket 提供聊天消息推送，握手阶段校验 JWT。
 7. **Redis 缓存**：缓存商品详情、分类和热门商品，并异步聚合浏览量与收藏量。
 8. **搜索同步**：业务写入、Canal 监听 binlog、定时窗口对账共同维护 Elasticsearch 商品索引。
@@ -169,7 +169,7 @@
 
 ### ⭐ 高并发与可靠性设计介绍
 
-1. **Outbox 事务消息**：业务数据与消息事件在同一 MySQL 事务中写入，避免数据库提交成功但 MQ 消息丢失。
+1. **Outbox 事务消息（按事件分级）**：关单命令与订单数据在同一 MySQL 事务中写入，避免“库已提交、命令丢了”让订单卡在关单中；丢了只影响实时性的事件（状态提醒、缓存失效、站内通知、聊天）在提交后直发 RabbitMQ，不付写放大和投递延迟。
 2. **Publisher Confirm**：消息发布后等待 RabbitMQ 确认，路由失败时记录失败结果并进行重试。
 3. **指数退避重试**：消息投递失败后逐步延长重试间隔，避免故障期间持续高频请求消息服务。
 4. **死信队列**：消费失败达到重试上限后进入死信队列，便于后续人工排查和补偿。
@@ -325,14 +325,13 @@ sequenceDiagram
     participant Buyer as 买家
     participant API as 订单服务
     participant DB as MySQL
-    participant Outbox as Outbox
     participant MQ as RabbitMQ
     Buyer->>API: 创建订单 + idempotencyKey
     API->>DB: 校验商品并扣减库存
     API->>DB: 写入订单
-    API->>Outbox: 同事务写入订单事件
     API-->>Buyer: 返回订单
-    Outbox->>MQ: Publisher Confirm 投递
+    Note over API: 事务提交后直发商品变更 / 订单状态 / 站内通知
+    API->>MQ: 发送事件（不等 Publisher Confirm）
     MQ-->>API: 异步通知消费者处理
 ```
 
@@ -343,9 +342,11 @@ sequenceDiagram
 
 ### 可靠消息
 
-- 业务数据和 `outbox_event` 在同一数据库事务中提交。
+- 关单命令与业务数据在同一数据库事务中写入 `outbox_event`，提交后由 Relay 异步投递。
+- 订单状态提醒、商品缓存失效、站内通知和聊天推送在事务提交后直发 RabbitMQ。
 - Relay 分批扫描待投递事件，并等待 RabbitMQ Publisher Confirm。
 - 投递失败采用指数退避重试，消费异常进入重试或死信流程。
+- 直发的事件丢了只影响实时性：缓存有 TTL、通知可从库补齐、聊天重连时按未读补发。
 
 ### 商品搜索
 
@@ -438,7 +439,7 @@ second-handTradingPlatform/
 
 ## ☀️ 测试与构建
 
-当前后端共有 **56 个测试**，覆盖订单幂等、支付/关单竞态、库存回补、Outbox 投递、聊天心跳与在线状态、未读消息补发、Canal 解析和搜索索引补偿。
+当前后端共有 **89 个测试**，覆盖订单幂等、支付/关单竞态、库存回补、Outbox 投递、聊天心跳与在线状态、未读消息补发、Canal 解析和搜索索引补偿。
 
 ```shell
 mvn test
