@@ -118,7 +118,7 @@ public class ProductController {
     }
 
     @GetMapping
-    @Operation(summary = "商品检索", description = "支持关键词搜索、分类筛选、价格区间筛选，以及 latest/hot 排序")
+    @Operation(summary = "商品检索", description = "支持关键词、分类和价格区间筛选，以及最新、热门、价格升降序排序")
     public Result<Page<ProductResponse>> page(@Valid ProductQueryRequest request) {
         return Result.success(productService.page(request));
     }

@@ -101,4 +101,31 @@ class ProductDetailCacheTest {
         }
         verify(cache).delete("product:detail:missing:9");
     }
+
+    @Test
+    void draftWithoutContactPhoneCannotBeSubmittedForReview() {
+        UserContext.setUserId(1L);
+        Product product = new Product();
+        product.setSellerId(1L);
+        product.setStatus(0);
+        when(productMapper.selectById(9L)).thenReturn(product);
+
+        BizException exception = assertThrows(BizException.class, () -> service.submitForReview(9L));
+        assertEquals(400, exception.getCode());
+        verify(productMapper, never()).updateById(any(Product.class));
+    }
+
+    @Test
+    void draftWithoutDescriptionCannotBeSubmittedForReview() {
+        UserContext.setUserId(1L);
+        Product product = new Product();
+        product.setSellerId(1L);
+        product.setStatus(0);
+        product.setContactPhone("13800138000");
+        when(productMapper.selectById(9L)).thenReturn(product);
+
+        BizException exception = assertThrows(BizException.class, () -> service.submitForReview(9L));
+        assertEquals(400, exception.getCode());
+        verify(productMapper, never()).updateById(any(Product.class));
+    }
 }

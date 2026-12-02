@@ -39,6 +39,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -280,7 +281,7 @@ class TradeOrderServiceImplTest {
     @DisplayName("取消订单 CAS 失败时不恢复库存、不发布取消事件")
     void cancelRaceDoesNotRestoreStock() {
         TradeOrder order = existingOrder(300L, 10L, 1, null);
-        when(tradeOrderMapper.selectByIdForUpdate(300L)).thenReturn(order);
+        when(tradeOrderMapper.selectByIdForUserForUpdate(300L, BUYER_ID)).thenReturn(order);
         when(tradeOrderMapper.cancelIfStatus(300L, 0, 2, null)).thenReturn(0);
 
         BizException exception = assertThrows(BizException.class,
@@ -290,6 +291,23 @@ class TradeOrderServiceImplTest {
         verify(productMapper, never()).selectByIdForUpdate(anyLong());
         verify(productMapper, never()).updateById(any(Product.class));
         verifyNoInteractions(orderEventPublisher);
+    }
+
+    @Test
+    void nonParticipantGetsSameNotFoundForDetailAndLockedActions() {
+        for (Runnable action : new Runnable[]{
+                () -> tradeOrderService.getDetail(300L),
+                () -> tradeOrderService.confirm(300L),
+                () -> tradeOrderService.finish(300L),
+                () -> tradeOrderService.cancel(300L, null)}) {
+            BizException error = assertThrows(BizException.class, action::run);
+            assertEquals(ErrorCode.NOT_FOUND.getCode(), error.getCode());
+            assertEquals("订单不存在", error.getMessage());
+        }
+        verify(tradeOrderMapper).selectByIdForUser(300L, BUYER_ID);
+        verify(tradeOrderMapper, times(3)).selectByIdForUserForUpdate(300L, BUYER_ID);
+        verify(tradeOrderMapper, never()).selectById(300L);
+        verifyNoInteractions(productMapper);
     }
 
     @Test

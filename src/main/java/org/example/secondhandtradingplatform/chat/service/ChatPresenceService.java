@@ -19,7 +19,8 @@ import java.time.Duration;
 public class ChatPresenceService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatPresenceService.class);
-    private static final String ONLINE_CONNECTIONS_PREFIX = "chat:online:connections:";
+    // 旧 chat:online:connections:* 是 SET，ZSET 使用独立前缀以避免 WRONGTYPE。
+    private static final String ONLINE_CONNECTIONS_PREFIX = "chat:online:zset:connections:";
 
     private final StringRedisTemplate redisTemplate;
     private final Duration connectionTtl;

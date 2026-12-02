@@ -234,6 +234,12 @@ public class ProductServiceImpl implements ProductService {
         if (Integer.valueOf(PRODUCT_SOLD).equals(status)) {
             throw new BizException(ErrorCode.BUSINESS_ERROR, "已售出的商品不能提交审核");
         }
+        if (!StringUtils.hasText(product.getContactPhone())) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "请填写联系电话后再提交审核");
+        }
+        if (!StringUtils.hasText(product.getDescription())) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "请填写商品描述后再提交审核");
+        }
         product.setStatus(PRODUCT_PENDING);
         product.setAuditReason(null);
         productMapper.updateById(product);
@@ -362,7 +368,6 @@ public class ProductServiceImpl implements ProductService {
         if (request.getMaxPrice() != null) {
             query.le(Product::getPrice, request.getMaxPrice());
         }
-
         applySort(query, request.getSortType());
         Page<Product> productPage = productMapper.selectPage(Page.of(pageNo, pageSize), query);
         Page<ProductResponse> responsePage = Page.of(pageNo, pageSize, productPage.getTotal());
@@ -698,6 +703,18 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private void applySort(LambdaQueryWrapper<Product> query, String sortType) {
+        if ("price_asc".equalsIgnoreCase(sortType)) {
+            query.orderByAsc(Product::getPrice).orderByDesc(Product::getId);
+            return;
+        }
+        if ("price_desc".equalsIgnoreCase(sortType)) {
+            query.orderByDesc(Product::getPrice).orderByDesc(Product::getId);
+            return;
+        }
+        if ("oldest".equalsIgnoreCase(sortType)) {
+            query.orderByAsc(Product::getPublishedTime).orderByAsc(Product::getCreateTime).orderByAsc(Product::getId);
+            return;
+        }
         if ("hot".equalsIgnoreCase(sortType)) {
             query.orderByDesc(Product::getFavoriteCount)
                     .orderByDesc(Product::getBrowseCount)

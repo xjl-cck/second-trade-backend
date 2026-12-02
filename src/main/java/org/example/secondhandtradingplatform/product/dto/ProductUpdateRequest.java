@@ -26,6 +26,7 @@ public class ProductUpdateRequest {
     private BigDecimal originalPrice;
 
     @Size(max = 2000, message = "不能超过2000个字符")
+    @Pattern(regexp = "(?s).*\\S.*", message = "不能为空")
     private String description;
 
     private String coverImage;
@@ -36,6 +37,6 @@ public class ProductUpdateRequest {
     private String location;
 
     @Size(max = 20, message = "不能超过20个字符")
-    @Pattern(regexp = "^$|^1[3-9]\\d{9}$", message = "手机号格式不正确")
+    @Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
     private String contactPhone;
 }

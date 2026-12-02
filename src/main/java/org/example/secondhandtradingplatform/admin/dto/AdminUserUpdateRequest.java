@@ -17,18 +17,9 @@ public class AdminUserUpdateRequest {
     @Size(max = 255, message = "长度不能超过255")
     private String avatar;
 
-    @Size(max = 32, message = "长度不能超过32")
-    private String studentNo;
-
     @Min(value = 0, message = "只能为0、1、2")
     @Max(value = 2, message = "只能为0、1、2")
     private Integer gender;
-
-    @Size(max = 64, message = "长度不能超过64")
-    private String major;
-
-    @Size(max = 32, message = "长度不能超过32")
-    private String grade;
 
     @Min(value = 0, message = "角色只能为0或1")
     @Max(value = 1, message = "角色只能为0或1")

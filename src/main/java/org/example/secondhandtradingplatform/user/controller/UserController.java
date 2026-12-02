@@ -30,7 +30,7 @@ public class UserController {
     }
 
     @PostMapping("/register")
-    @Operation(summary = "用户注册", description = "创建学生用户，账号、手机号、学号不能重复")
+    @Operation(summary = "用户注册", description = "创建普通用户，账号、手机号不能重复")
     public Result<UserProfileResponse> register(@Valid @RequestBody UserRegisterRequest request) {
         return Result.success(sysUserService.register(request));
     }
@@ -48,7 +48,7 @@ public class UserController {
     }
 
     @PutMapping("/me")
-    @Operation(summary = "修改当前用户资料", description = "修改昵称、手机号、头像、学号、性别、专业、年级和校园信息")
+    @Operation(summary = "修改当前用户资料", description = "修改昵称、手机号、头像和性别")
     public Result<UserProfileResponse> updateCurrentUser(@Valid @RequestBody UserUpdateRequest request) {
         return Result.success(sysUserService.updateCurrentUser(request));
     }

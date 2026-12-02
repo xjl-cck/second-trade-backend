@@ -16,20 +16,6 @@ DROP TABLE IF EXISTS trade_order;
 DROP TABLE IF EXISTS product;
 DROP TABLE IF EXISTS category;
 DROP TABLE IF EXISTS sys_user;
-DROP TABLE IF EXISTS campus;
-
-CREATE TABLE campus (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
-    name VARCHAR(64) NOT NULL COMMENT '校园名称',
-    city VARCHAR(64) DEFAULT NULL COMMENT '所在城市',
-    status TINYINT NOT NULL DEFAULT 1 COMMENT '状态 0禁用 1启用',
-    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除 0否 1是',
-    PRIMARY KEY (id),
-    UNIQUE KEY uk_campus_name (name),
-    KEY idx_campus_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='校园表';
 
 CREATE TABLE sys_user (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -38,11 +24,8 @@ CREATE TABLE sys_user (
     nickname VARCHAR(64) NOT NULL COMMENT '昵称',
     phone VARCHAR(20) DEFAULT NULL COMMENT '手机号',
     avatar VARCHAR(255) DEFAULT NULL COMMENT '头像',
-    student_no VARCHAR(32) DEFAULT NULL COMMENT '学号',
     gender TINYINT DEFAULT 0 COMMENT '性别 0未知 1男 2女',
-    major VARCHAR(64) DEFAULT NULL COMMENT '专业',
-    grade VARCHAR(32) DEFAULT NULL COMMENT '年级',
-    role TINYINT NOT NULL DEFAULT 0 COMMENT '角色 0学生 1管理员',
+    role TINYINT NOT NULL DEFAULT 0 COMMENT '角色 0普通用户 1管理员',
     status TINYINT NOT NULL DEFAULT 1 COMMENT '状态 0禁用 1正常 2封禁',
     last_login_time DATETIME DEFAULT NULL COMMENT '最后登录时间',
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -51,7 +34,6 @@ CREATE TABLE sys_user (
     PRIMARY KEY (id),
     UNIQUE KEY uk_user_username (username),
     UNIQUE KEY uk_user_phone (phone),
-    UNIQUE KEY uk_user_student_no (student_no),
     KEY idx_user_status (status),
     KEY idx_user_role (role)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户表';
@@ -71,6 +53,19 @@ CREATE TABLE category (
     KEY idx_category_status (status),
     KEY idx_category_sort (sort)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='商品分类表';
+
+INSERT INTO category (parent_id, name, sort, status, is_deleted)
+VALUES
+    (0, '手机', 1, 1, 0), (0, '数码', 2, 1, 0), (0, '电脑', 3, 1, 0),
+    (0, '服饰', 4, 1, 0), (0, '箱包', 5, 1, 0), (0, '运动', 6, 1, 0),
+    (0, '技能', 7, 1, 0), (0, '卡券', 8, 1, 0), (0, '潮玩', 9, 1, 0),
+    (0, '母婴', 10, 1, 0), (0, '美妆', 11, 1, 0), (0, '个护', 12, 1, 0),
+    (0, '家具', 13, 1, 0), (0, '家电', 14, 1, 0), (0, '家装', 15, 1, 0),
+    (0, '文玩', 16, 1, 0), (0, '珠宝', 17, 1, 0), (0, '礼品', 18, 1, 0),
+    (0, '食品', 19, 1, 0), (0, '宠物', 20, 1, 0), (0, '花卉', 21, 1, 0),
+    (0, '图书', 22, 1, 0), (0, '游戏', 23, 1, 0), (0, '音像', 24, 1, 0),
+    (0, '汽车', 25, 1, 0), (0, '电动车', 26, 1, 0), (0, '租房', 27, 1, 0),
+    (0, '五金', 28, 1, 0), (0, '设备', 29, 1, 0), (0, '农牧', 30, 1, 0);
 
 CREATE TABLE product (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',

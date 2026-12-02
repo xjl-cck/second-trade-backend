@@ -495,22 +495,17 @@ public class TradeOrderServiceImpl implements TradeOrderService {
 
     private TradeOrder getOrderForCurrentUser(Long orderId) {
         Long userId = requireLoginUserId();
-        TradeOrder order = tradeOrderMapper.selectById(orderId);
-        return verifyOrderOwner(order, userId);
+        return requireVisibleOrder(tradeOrderMapper.selectByIdForUser(orderId, userId));
     }
 
     private TradeOrder getOrderForCurrentUserForUpdate(Long orderId) {
         Long userId = requireLoginUserId();
-        TradeOrder order = tradeOrderMapper.selectByIdForUpdate(orderId);
-        return verifyOrderOwner(order, userId);
+        return requireVisibleOrder(tradeOrderMapper.selectByIdForUserForUpdate(orderId, userId));
     }
 
-    private TradeOrder verifyOrderOwner(TradeOrder order, Long userId) {
+    private TradeOrder requireVisibleOrder(TradeOrder order) {
         if (order == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
-        }
-        if (!userId.equals(order.getBuyerId()) && !userId.equals(order.getSellerId())) {
-            throw new BizException(ErrorCode.FORBIDDEN, "只能操作自己的订单");
         }
         return order;
     }

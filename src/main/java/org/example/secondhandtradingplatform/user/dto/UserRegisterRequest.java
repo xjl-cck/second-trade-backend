@@ -9,7 +9,7 @@ import lombok.Data;
 @Schema(description = "用户注册请求")
 public class UserRegisterRequest {
 
-    @Schema(description = "登录账号", example = "student001")
+    @Schema(description = "登录账号", example = "user001")
     @NotBlank(message = "不能为空")
     @Size(min = 3, max = 64, message = "长度必须在3到64之间")
     private String username;
@@ -27,9 +27,4 @@ public class UserRegisterRequest {
     @Schema(description = "手机号", example = "13800138000")
     @Size(max = 20, message = "长度不能超过20")
     private String phone;
-
-    @Schema(description = "学号", example = "20260001")
-    @Size(max = 32, message = "长度不能超过32")
-    private String studentNo;
-
 }

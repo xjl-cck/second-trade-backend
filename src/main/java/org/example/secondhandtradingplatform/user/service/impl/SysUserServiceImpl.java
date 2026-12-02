@@ -25,7 +25,7 @@ import java.time.LocalDateTime;
 @Service
 public class SysUserServiceImpl implements SysUserService {
 
-    private static final int ROLE_STUDENT = 0;
+    private static final int ROLE_USER = 0;
     private static final int STATUS_NORMAL = 1;
 
     private final SysUserMapper sysUserMapper;
@@ -41,16 +41,15 @@ public class SysUserServiceImpl implements SysUserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserProfileResponse register(UserRegisterRequest request) {
-        validateUnique(null, request.getUsername(), request.getPhone(), request.getStudentNo());
+        validateUnique(null, request.getUsername(), request.getPhone());
 
         SysUser user = new SysUser();
         user.setUsername(request.getUsername().trim());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setNickname(request.getNickname().trim());
         user.setPhone(trimToNull(request.getPhone()));
-        user.setStudentNo(trimToNull(request.getStudentNo()));
         user.setGender(0);
-        user.setRole(ROLE_STUDENT);
+        user.setRole(ROLE_USER);
         user.setStatus(STATUS_NORMAL);
         user.setIsDeleted(0);
         sysUserMapper.insert(user);
@@ -86,7 +85,7 @@ public class SysUserServiceImpl implements SysUserService {
     @Transactional(rollbackFor = Exception.class)
     public UserProfileResponse updateCurrentUser(UserUpdateRequest request) {
         SysUser user = getLoginUser();
-        validateUnique(user.getId(), null, request.getPhone(), request.getStudentNo());
+        validateUnique(user.getId(), null, request.getPhone());
 
         if (StringUtils.hasText(request.getNickname())) {
             user.setNickname(request.getNickname().trim());
@@ -97,17 +96,8 @@ public class SysUserServiceImpl implements SysUserService {
         if (request.getAvatar() != null) {
             user.setAvatar(trimToNull(request.getAvatar()));
         }
-        if (request.getStudentNo() != null) {
-            user.setStudentNo(trimToNull(request.getStudentNo()));
-        }
         if (request.getGender() != null) {
             user.setGender(request.getGender());
-        }
-        if (request.getMajor() != null) {
-            user.setMajor(trimToNull(request.getMajor()));
-        }
-        if (request.getGrade() != null) {
-            user.setGrade(trimToNull(request.getGrade()));
         }
         sysUserMapper.updateById(user);
         return UserProfileResponse.from(user);
@@ -139,15 +129,12 @@ public class SysUserServiceImpl implements SysUserService {
         return user;
     }
 
-    private void validateUnique(Long currentUserId, String username, String phone, String studentNo) {
+    private void validateUnique(Long currentUserId, String username, String phone) {
         if (StringUtils.hasText(username) && existsOther(currentUserId, "username", username.trim())) {
             throw new BizException(ErrorCode.BUSINESS_ERROR, "账号已存在");
         }
         if (StringUtils.hasText(phone) && existsOther(currentUserId, "phone", phone.trim())) {
             throw new BizException(ErrorCode.BUSINESS_ERROR, "手机号已被使用");
-        }
-        if (StringUtils.hasText(studentNo) && existsOther(currentUserId, "student_no", studentNo.trim())) {
-            throw new BizException(ErrorCode.BUSINESS_ERROR, "学号已被使用");
         }
     }
 
@@ -157,7 +144,6 @@ public class SysUserServiceImpl implements SysUserService {
         switch (column) {
             case "username" -> queryWrapper.eq(SysUser::getUsername, value);
             case "phone" -> queryWrapper.eq(SysUser::getPhone, value);
-            case "student_no" -> queryWrapper.eq(SysUser::getStudentNo, value);
             default -> throw new BizException(ErrorCode.SYSTEM_ERROR);
         }
         Long count = sysUserMapper.selectCount(queryWrapper);

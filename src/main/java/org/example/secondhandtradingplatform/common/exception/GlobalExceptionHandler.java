@@ -22,10 +22,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BizException.class)
     public ResponseEntity<Result<Void>> handleBizException(BizException exception) {
         Result<Void> result = Result.fail(exception.getCode(), exception.getMessage());
-        if (ErrorCode.TOO_MANY_REQUESTS.getCode().equals(exception.getCode())) {
-            return ResponseEntity.status(429).body(result);
-        }
-        return ResponseEntity.ok(result);
+        int code = exception.getCode();
+        int status = switch (code) {
+            case 400, 401, 403, 404, 409, 429 -> code;
+            default -> 200;
+        };
+        return ResponseEntity.status(status).body(result);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

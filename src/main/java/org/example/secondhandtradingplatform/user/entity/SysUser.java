@@ -25,13 +25,10 @@ public class SysUser {
 
     private String avatar;
 
-    private String studentNo;
 
     private Integer gender;
 
-    private String major;
 
-    private String grade;
 
     private Integer role;
 

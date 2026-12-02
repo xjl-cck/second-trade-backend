@@ -3,7 +3,7 @@ package org.example.secondhandtradingplatform.config;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
-import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
+import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -57,7 +57,7 @@ public class AsyncThreadPoolConfig {
             ConnectionFactory connectionFactory,
             @Qualifier("rabbitListenerTaskExecutor") Executor rabbitListenerTaskExecutor,
             MessageConverter messageConverter,
-            RepublishMessageRecoverer rabbitMessageRecoverer,
+            MessageRecoverer rabbitMessageRecoverer,
             @Value("${app.rabbitmq.listener.concurrency:2}") int concurrency,
             @Value("${app.rabbitmq.listener.max-concurrency:8}") int maxConcurrency,
             @Value("${app.rabbitmq.listener.prefetch:20}") int prefetch,

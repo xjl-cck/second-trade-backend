@@ -33,10 +33,10 @@ class ProductCacheEvictConsumerTest {
     }
 
     @Test
-    @DisplayName("空事件或缺少商品 ID 时不做任何缓存操作")
-    void ignoresInvalidEvent() {
-        consumer.consume(null);
-        consumer.consume(new ProductChangedEvent());
+    @DisplayName("无效事件不能直接 ACK，应交给重试和死信处理")
+    void rejectsInvalidEvent() {
+        assertThrows(IllegalArgumentException.class, () -> consumer.consume(null));
+        assertThrows(IllegalArgumentException.class, () -> consumer.consume(new ProductChangedEvent()));
 
         verifyNoInteractions(redisCacheService);
         verify(redisCacheService, never()).delete("product:detail:null");
@@ -47,6 +47,28 @@ class ProductCacheEvictConsumerTest {
     void propagatesCacheEvictionFailure() {
         doThrow(new IllegalStateException("Redis unavailable"))
                 .when(redisCacheService).deleteOrThrow("product:detail:7");
+
+        assertThrows(IllegalStateException.class,
+                () -> consumer.consume(ProductChangedEvent.of(7L, ProductChangedEvent.REASON_STOCK_DEDUCTED)));
+    }
+
+    @Test
+    @DisplayName("重复投递时再次删除缓存，删除不存在的键仍视为成功")
+    void repeatedDeliveryIsIdempotent() {
+        ProductChangedEvent event = ProductChangedEvent.of(7L, ProductChangedEvent.REASON_STOCK_DEDUCTED);
+
+        consumer.consume(event);
+        consumer.consume(event);
+
+        verify(redisCacheService, org.mockito.Mockito.times(2)).deleteOrThrow("product:detail:7");
+        verify(redisCacheService, org.mockito.Mockito.times(2)).deleteByPatternOrThrow("product:hot:*");
+    }
+
+    @Test
+    @DisplayName("榜单缓存删除失败时也不能 ACK")
+    void propagatesHotCacheEvictionFailure() {
+        doThrow(new IllegalStateException("Redis unavailable"))
+                .when(redisCacheService).deleteByPatternOrThrow("product:hot:*");
 
         assertThrows(IllegalStateException.class,
                 () -> consumer.consume(ProductChangedEvent.of(7L, ProductChangedEvent.REASON_STOCK_DEDUCTED)));

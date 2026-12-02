@@ -20,8 +20,13 @@ public interface TradeOrderMapper extends BaseMapper<TradeOrder> {
     TradeOrder selectByBuyerIdAndIdempotencyKeyForUpdate(@Param("buyerId") Long buyerId,
                                                          @Param("idempotencyKey") String idempotencyKey);
 
-    @Select("select * from trade_order where id = #{orderId} and is_deleted = 0 for update")
-    TradeOrder selectByIdForUpdate(@Param("orderId") Long orderId);
+    @Select("select * from trade_order where id = #{orderId} and is_deleted = 0 "
+            + "and (buyer_id = #{userId} or seller_id = #{userId}) limit 1")
+    TradeOrder selectByIdForUser(@Param("orderId") Long orderId, @Param("userId") Long userId);
+
+    @Select("select * from trade_order where id = #{orderId} and is_deleted = 0 "
+            + "and (buyer_id = #{userId} or seller_id = #{userId}) limit 1 for update")
+    TradeOrder selectByIdForUserForUpdate(@Param("orderId") Long orderId, @Param("userId") Long userId);
 
     @Select("select * from trade_order where order_no = #{orderNo} and is_deleted = 0 limit 1")
     TradeOrder selectByOrderNo(@Param("orderNo") String orderNo);

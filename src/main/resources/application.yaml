@@ -177,6 +177,9 @@ app:
     product-exchange: ${RABBITMQ_PRODUCT_EXCHANGE:product.events}
     product-queue: ${RABBITMQ_PRODUCT_QUEUE:product.cache.evict}
     product-routing-key: ${RABBITMQ_PRODUCT_ROUTING_KEY:product.changed}
+    product-publish-max-attempts: ${RABBITMQ_PRODUCT_PUBLISH_MAX_ATTEMPTS:3}
+    product-confirm-timeout-ms: ${RABBITMQ_PRODUCT_CONFIRM_TIMEOUT_MS:5000}
+    product-retry-interval-ms: ${RABBITMQ_PRODUCT_RETRY_INTERVAL_MS:200}
     chat-exchange: ${RABBITMQ_CHAT_EXCHANGE:chat.events}
     chat-queue: ${RABBITMQ_CHAT_QUEUE:chat.notifications}
     chat-routing-key: ${RABBITMQ_CHAT_ROUTING_KEY:chat.message}

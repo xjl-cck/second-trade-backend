@@ -16,8 +16,15 @@ class GlobalExceptionHandlerRateLimitTest {
     }
 
     @Test
-    void otherBusinessErrorsKeepExistingHttpStatus() {
-        assertEquals(200, handler.handleBizException(new BizException(ErrorCode.NOT_FOUND))
-                .getStatusCode().value());
+    void standardBusinessErrorsUseHttpStatusAndCustomCodeDoesNot() {
+        for (ErrorCode code : new ErrorCode[]{ErrorCode.PARAM_ERROR, ErrorCode.UNAUTHORIZED,
+                ErrorCode.FORBIDDEN, ErrorCode.NOT_FOUND, ErrorCode.IDEMPOTENCY_CONFLICT}) {
+            var response = handler.handleBizException(new BizException(code));
+            assertEquals(code.getCode(), response.getStatusCode().value());
+            assertEquals(code.getCode(), response.getBody().getCode());
+        }
+        var custom = handler.handleBizException(new BizException(ErrorCode.BUSINESS_ERROR));
+        assertEquals(200, custom.getStatusCode().value());
+        assertEquals(5000, custom.getBody().getCode());
     }
 }

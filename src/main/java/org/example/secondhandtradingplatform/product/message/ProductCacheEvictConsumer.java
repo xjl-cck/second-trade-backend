@@ -29,7 +29,7 @@ public class ProductCacheEvictConsumer {
     @RabbitListener(queues = "${app.rabbitmq.product-queue}")
     public void consume(ProductChangedEvent event) {
         if (event == null || event.getProductId() == null) {
-            return;
+            throw new IllegalArgumentException("Product cache eviction event missing productId");
         }
         redisCacheService.deleteOrThrow(PRODUCT_DETAIL_CACHE_PREFIX + event.getProductId());
         redisCacheService.deleteByPatternOrThrow(PRODUCT_HOT_CACHE_PREFIX + "*");

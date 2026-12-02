@@ -14,7 +14,8 @@ public class ProductQueryRequest {
     private BigDecimal minPrice;
     private BigDecimal maxPrice;
     /**
-     * latest = 最新, hot = 最热
+     * latest = 最新, oldest = 最早, hot = 最热,
+     * price_asc / price_desc = 价格升序 / 降序
      */
     private String sortType;
     private Integer status;

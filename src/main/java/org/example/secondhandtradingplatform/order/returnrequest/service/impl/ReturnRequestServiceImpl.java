@@ -133,7 +133,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     }
 
     private TradeOrder getOrderForUpdate(Long orderId) {
-        TradeOrder order = tradeOrderMapper.selectByIdForUpdate(orderId);
+        TradeOrder order = tradeOrderMapper.selectByIdForUserForUpdate(orderId, requireLoginUserId());
         if (order == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
         }

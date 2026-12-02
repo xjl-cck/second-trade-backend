@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 /**
  * 商品变更事件：库存扣减/回补、状态变化等会直接影响商品详情的写操作。
  * <p>
- * 订单侧只负责发出事件（事务提交后直发 RabbitMQ），缓存失效由 {@link ProductCacheEvictConsumer} 统一处理，
+ * 订单侧只负责在事务提交后发出事件，缓存失效由 {@link ProductCacheEvictConsumer} 统一处理，
  * 避免每个改库存/改状态的地方各自删缓存、漏一处就出现脏读。
  */
 @Data

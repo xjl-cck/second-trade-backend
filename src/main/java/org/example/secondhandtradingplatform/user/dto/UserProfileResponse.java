@@ -20,15 +20,9 @@ public class UserProfileResponse {
     private String phone;
     @Schema(description = "头像")
     private String avatar;
-    @Schema(description = "学号")
-    private String studentNo;
     @Schema(description = "性别 0未知 1男 2女")
     private Integer gender;
-    @Schema(description = "专业")
-    private String major;
-    @Schema(description = "年级")
-    private String grade;
-    @Schema(description = "角色 0学生 1管理员")
+    @Schema(description = "角色 0普通用户 1管理员")
     private Integer role;
     @Schema(description = "状态 0禁用 1正常 2封禁")
     private Integer status;
@@ -44,10 +38,7 @@ public class UserProfileResponse {
         response.setNickname(user.getNickname());
         response.setPhone(user.getPhone());
         response.setAvatar(user.getAvatar());
-        response.setStudentNo(user.getStudentNo());
         response.setGender(user.getGender());
-        response.setMajor(user.getMajor());
-        response.setGrade(user.getGrade());
         response.setRole(user.getRole());
         response.setStatus(user.getStatus());
         response.setLastLoginTime(user.getLastLoginTime());

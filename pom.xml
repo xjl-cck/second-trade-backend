@@ -15,7 +15,7 @@
     <artifactId>second-handTradingPlatform</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>second-handTradingPlatform</name>
-    <description>Second-hand trading platform for campus students</description>
+    <description>Second-hand trading platform</description>
 
     <properties>
         <java.version>21</java.version>

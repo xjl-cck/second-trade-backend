@@ -1,5 +1,8 @@
 package org.example.secondhandtradingplatform.config.rabbitmq;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
@@ -8,6 +11,7 @@ import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
+import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -18,6 +22,8 @@ import java.util.Map;
 
 @Configuration
 public class RabbitMqConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(RabbitMqConfig.class);
 
     private final RabbitMqProperties properties;
 
@@ -137,11 +143,20 @@ public class RabbitMqConfig {
     }
 
     @Bean
-    public RepublishMessageRecoverer rabbitMessageRecoverer(RabbitTemplate rabbitTemplate) {
-        return new RepublishMessageRecoverer(
+    public MessageRecoverer rabbitMessageRecoverer(RabbitTemplate rabbitTemplate) {
+        RepublishMessageRecoverer otherRecoverer = new RepublishMessageRecoverer(
                 rabbitTemplate,
                 properties.getDeadLetterExchange(),
                 properties.getDeadLetterRoutingKey());
+        return (message, cause) -> {
+            if (properties.getProductQueue().equals(message.getMessageProperties().getConsumerQueue())) {
+                log.error("ALERT product cache eviction exhausted retries, messageId={}, queue={}",
+                        message.getMessageProperties().getMessageId(), properties.getProductQueue(), cause);
+                // 由 broker 将被拒绝的持久消息转入该队列配置的死信交换机。
+                throw new AmqpRejectAndDontRequeueException("Product cache eviction exhausted retries", cause);
+            }
+            otherRecoverer.recover(message, cause);
+        };
     }
 
     @Bean

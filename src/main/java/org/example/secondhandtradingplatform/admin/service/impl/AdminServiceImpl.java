@@ -151,9 +151,7 @@ public class AdminServiceImpl implements AdminService {
                         .or()
                         .like(SysUser::getNickname, keyword)
                         .or()
-                        .like(SysUser::getPhone, keyword)
-                        .or()
-                        .like(SysUser::getStudentNo, keyword))
+                        .like(SysUser::getPhone, keyword))
                 .orderByDesc(SysUser::getCreateTime)
                 .orderByDesc(SysUser::getId);
         Page<SysUser> userPage = sysUserMapper.selectPage(Page.of(pageNo, pageSize), query);
@@ -184,17 +182,8 @@ public class AdminServiceImpl implements AdminService {
         if (request.getAvatar() != null) {
             user.setAvatar(trimToNull(request.getAvatar()));
         }
-        if (request.getStudentNo() != null) {
-            user.setStudentNo(trimToNull(request.getStudentNo()));
-        }
         if (request.getGender() != null) {
             user.setGender(request.getGender());
-        }
-        if (request.getMajor() != null) {
-            user.setMajor(trimToNull(request.getMajor()));
-        }
-        if (request.getGrade() != null) {
-            user.setGrade(trimToNull(request.getGrade()));
         }
         if (request.getRole() != null) {
             user.setRole(request.getRole());

@@ -19,7 +19,7 @@ import static org.mockito.Mockito.when;
 
 class ChatPresenceServiceTest {
 
-    private static final String KEY = "chat:online:connections:1";
+    private static final String KEY = "chat:online:zset:connections:1";
 
     private StringRedisTemplate redisTemplate;
     private ZSetOperations<String, String> zSetOperations;
